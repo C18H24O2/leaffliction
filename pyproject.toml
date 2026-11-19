@@ -4,11 +4,18 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 authors = [
-    { name = "Jordan Sauvain", email = "102552311+cjsauvain@users.noreply.github.com" }
+    { name = "Jordan Sauvain", email = "102552311+cjsauvain@users.noreply.github.com" },
+    { name = "dyn", email = "oss@dynamicdispat.ch" }
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.13,<3.14"
 dependencies = [
+	"altair>=5,<5.4",
     "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "opencv-python>=5.1.0.95",
+    "plantcv>=4.7",
+    "scikit-image>0.19.3",
+    "tqdm>=4.70.1",
 ]
 
 [tool.uv]
