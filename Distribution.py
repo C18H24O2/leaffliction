@@ -1,11 +1,11 @@
 import matplotlib.pyplot as plt
+import numpy as np
+import argparse
 
-from tkinter import Tk
+from argparse import ArgumentDefaultsHelpFormatter, Namespace
 from matplotlib.axes import Axes
 from pathlib import Path
-
-import numpy as np
-from src.parsing.parse_cli import parse_cli
+from leaffliction.utils.screen_resolution import retrieve_screen_resolution
 
 
 COLORS = [
@@ -14,6 +14,20 @@ COLORS = [
     "olive",
     "darkgoldenrod"
 ]
+
+
+def _parse_cli() -> Namespace:
+    arg = argparse.ArgumentParser(
+        formatter_class=ArgumentDefaultsHelpFormatter
+    )
+
+    arg.add_argument(
+        "--images-dir",
+        help="Path to the directory containing leaf images.",
+        default="./images"
+    )
+
+    return arg.parse_args()
 
 
 def _extract_plant_subfolders(images_dir: str) -> dict[str, list[Path]]:
@@ -29,10 +43,7 @@ def _extract_plant_subfolders(images_dir: str) -> dict[str, list[Path]]:
 
 
 def _create_figure(plant_category_count: int) -> np.ndarray:
-    win = Tk()
-    screen_width = win.winfo_screenwidth()
-    screen_height = win.winfo_screenheight()
-    win.destroy()
+    screen_width, screen_height = retrieve_screen_resolution()
     px = 1/plt.rcParams['figure.dpi']
 
     _, axes = plt.subplots(
@@ -80,11 +91,12 @@ def _display_charts(plant_subfolders: dict[str, list[Path]]):
         _display_bar_chart(
             axes[idx][1], distribution, subfolders, plant_category
         )
+    plt.tight_layout()
     plt.show()
 
 
 def main():
-    args = parse_cli()
+    args = _parse_cli()
 
     plant_subfolders: dict[str, list[Path]] = _extract_plant_subfolders(
         args.images_dir
