@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 import argparse
 import random
 import shutil
@@ -9,6 +11,7 @@ import cv2
 import numpy as np
 from cv2.typing import MatLike
 from matplotlib import pyplot as plt
+from tqdm import tqdm
 
 from leaffliction.utils.screen_resolution import retrieve_screen_resolution
 
@@ -224,7 +227,7 @@ def _augment_and_write_images(
     ]
     rng.shuffle(pairs)
 
-    for file_path, augmenter in pairs[:count_to_augment]:
+    for file_path, augmenter in tqdm(pairs[:count_to_augment]):
         image = _read_image(file_path)
         augmented_image, title = augmenter(image)
         output_path = augmented_folder / (
