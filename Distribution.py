@@ -67,9 +67,7 @@ def _extract_plant_subfolders(directory: Path) -> dict[str, list[Path]]:
     if not subfolders:
         return {}
 
-    class_folders = [
-        folder for folder in subfolders if _count_images(folder) > 0
-    ]
+    class_folders = [folder for folder in subfolders if _count_images(folder) > 0]
     if class_folders:
         plant_subfolders: dict[str, list[Path]] = {}
         for folder in class_folders:
@@ -99,14 +97,16 @@ def _create_figure(plant_category_count: int) -> np.ndarray:
     return axes
 
 
-def _display_pie_chart(ax: Axes, distribution: list[int], labels: list[str],
-                       plant_category: str):
+def _display_pie_chart(
+    ax: Axes, distribution: list[int], labels: list[str], plant_category: str
+):
     ax.set_title(f"{plant_category} class distribution")
     ax.pie(distribution, labels=labels, autopct="%1.1f%%", colors=COLORS)
 
 
-def _display_bar_chart(ax: Axes, distribution: list[int], labels: list[str],
-                       plant_category: str):
+def _display_bar_chart(
+    ax: Axes, distribution: list[int], labels: list[str], plant_category: str
+):
     ax.set_title(f"{plant_category} class distribution")
     ax.bar(labels, distribution, color=COLORS)
     ax.tick_params(axis="x", rotation=20)
@@ -114,9 +114,7 @@ def _display_bar_chart(ax: Axes, distribution: list[int], labels: list[str],
 
 def _display_charts(plant_subfolders: dict[str, list[Path]]):
     axes = _create_figure(len(plant_subfolders))
-    for idx, (plant_category, subfolders) in enumerate(
-        plant_subfolders.items()
-    ):
+    for idx, (plant_category, subfolders) in enumerate(plant_subfolders.items()):
         labels = [subfolder.name for subfolder in subfolders]
         distribution = [_count_images(subfolder) for subfolder in subfolders]
         _display_pie_chart(axes[idx, 0], distribution, labels, plant_category)

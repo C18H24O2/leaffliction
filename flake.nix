@@ -59,7 +59,11 @@
         in
         {
           default = pkgs.mkShell {
-            packages = [ virtualenv pkgs.uv ];
+            packages = with pkgs; [
+              virtualenv
+              uv
+              ruff
+            ];
 
             env = {
               UV_NO_SYNC = "1";

@@ -95,8 +95,8 @@ def _crop(image: MatLike) -> tuple[MatLike, str]:
     height_crop = height // Y_CROP_FACTOR
 
     return image[
-        height_crop:height - height_crop,
-        width_crop:width - width_crop,
+        height_crop : height - height_crop,
+        width_crop : width - width_crop,
     ], "Crop"
 
 
@@ -131,9 +131,7 @@ AUGMENTATION_TYPE = {
     5: _crop,
     6: _distortion,
 }
-AUGMENTERS = [
-    augmenter for idx, augmenter in AUGMENTATION_TYPE.items() if idx != 0
-]
+AUGMENTERS = [augmenter for idx, augmenter in AUGMENTATION_TYPE.items() if idx != 0]
 
 
 def _save_image(path: Path, image: MatLike) -> None:
@@ -142,9 +140,7 @@ def _save_image(path: Path, image: MatLike) -> None:
 
 
 def _output_path(image_path: Path, title: str) -> Path:
-    return image_path.with_name(
-        f"{image_path.stem}_{title}{image_path.suffix}"
-    )
+    return image_path.with_name(f"{image_path.stem}_{title}{image_path.suffix}")
 
 
 def _display_image_augmentation(image_path: Path) -> None:
@@ -221,18 +217,14 @@ def _augment_and_write_images(
         )
 
     pairs = [
-        (file_path, augmenter)
-        for file_path in file_paths
-        for augmenter in AUGMENTERS
+        (file_path, augmenter) for file_path in file_paths for augmenter in AUGMENTERS
     ]
     rng.shuffle(pairs)
 
     for file_path, augmenter in tqdm(pairs[:count_to_augment]):
         image = _read_image(file_path)
         augmented_image, title = augmenter(image)
-        output_path = augmented_folder / (
-            f"{file_path.stem}_{title}{file_path.suffix}"
-        )
+        output_path = augmented_folder / (f"{file_path.stem}_{title}{file_path.suffix}")
         _save_image(output_path, augmented_image)
 
 
@@ -243,15 +235,12 @@ def _folder_augmentation(path: Path, seed: int) -> int:
         return 1
 
     folder_image_counts = {
-        folder.name: len(_list_image_files(folder))
-        for folder in original_folders
+        folder.name: len(_list_image_files(folder)) for folder in original_folders
     }
     target = max(folder_image_counts.values())
     rng = random.Random(seed)
 
-    for original_folder, augmented_folder in zip(
-        original_folders, augmented_folders
-    ):
+    for original_folder, augmented_folder in zip(original_folders, augmented_folders):
         _copy_files(original_folder, augmented_folder)
         image_count = folder_image_counts[original_folder.name]
         count_to_augment = target - image_count
