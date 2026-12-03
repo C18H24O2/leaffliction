@@ -4,7 +4,7 @@ from pathlib import Path
 
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, random_split
+from torch.utils.data import DataLoader, Subset, random_split
 from torchvision import transforms
 from torchvision.datasets import ImageFolder
 from tqdm import tqdm
@@ -69,15 +69,6 @@ class EarlyStopping:
             model.load_state_dict(self.best_parameters)
 
 
-def _build_dataset(folder_path: str) -> ImageFolder:
-    return ImageFolder(folder_path, transform=transforms.ToTensor())
-
-
-def save_model(model: CNN, model_output: str):
-    Path(model_output).parent.mkdir(parents=True, exist_ok=True)
-    torch.save(model.state_dict(), f=model_output)
-
-
 def _parse_cli() -> Namespace:
     arg = ArgumentParser(
         description="CNN training program",
@@ -110,6 +101,49 @@ def _parse_cli() -> Namespace:
     )
 
     return arg.parse_args()
+
+
+def _compute_mean_std(
+    dataset_train: Subset,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    loader = DataLoader(dataset_train, batch_size=256)
+    channel_sum = torch.zeros(3)
+    channel_sum_sq = torch.zeros(3)
+    n_pixels = 0
+    for X, _ in loader:
+        channel_sum += X.sum(dim=(0, 2, 3))
+        channel_sum_sq += (X**2).sum(dim=(0, 2, 3))
+        n_pixels += X.shape[0] * X.shape[2] * X.shape[3]
+
+    means = channel_sum / n_pixels
+    stds = ((channel_sum_sq / n_pixels) - means**2).sqrt()
+    return means, stds
+
+
+def _build_dataset_loaders(
+    folder_path: str,
+) -> tuple[DataLoader, DataLoader, list[str], torch.Tensor, torch.Tensor]:
+    dataset = ImageFolder(folder_path, transform=transforms.ToTensor())
+    dataset_train, dataset_valid = random_split(
+        dataset,
+        [TRAIN_RATIO, VALID_RATIO],
+        generator=torch.Generator().manual_seed(42),
+    )
+    means, stds = _compute_mean_std(dataset_train)
+    dataset.transform = transforms.Compose(
+        [transforms.ToTensor(), transforms.Normalize(means, stds)]
+    )
+    train_loader = DataLoader(
+        dataset_train, batch_size=BATCH_SIZE, shuffle=True
+    )
+    valid_loader = DataLoader(dataset_valid, batch_size=BATCH_SIZE)
+
+    return train_loader, valid_loader, dataset.classes, means, stds
+
+
+def save_model(model: CNN, model_output: str):
+    Path(model_output).parent.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), f=model_output)
 
 
 def display_accuracy(model: CNN, valid_loader: DataLoader, device: str):
@@ -164,11 +198,14 @@ def train(
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            pbar.set_postfix(loss=f"{loss.item():.2f}")
+            pbar.set_postfix(train_loss=f"{loss.item():.2f}")
 
         valid_loss = evaluate(model, valid_loader, criterion, device)
         early_stopping.update_best_loss(model, valid_loss)
-        print(f"  best_valid_loss={early_stopping.best_loss:.2f}")
+        print(
+            f"best_valid_loss={early_stopping.best_loss:.2f} | "
+            f"valid_loss={valid_loss:.2f}"
+        )
         if early_stopping.should_stop():
             stopping_reason = f"early stopping (Epoch {epoch}/{max_epoch})"
             break
@@ -182,23 +219,16 @@ def main():
     args = _parse_cli()
 
     # Dataset
-    dataset = _build_dataset(args.path)
-    dataset_train, dataset_valid = random_split(
-        dataset,
-        [TRAIN_RATIO, VALID_RATIO],
-        generator=torch.Generator().manual_seed(42),
+    train_loader, valid_loader, classes, means, stds = _build_dataset_loaders(
+        args.path
     )
-    train_loader = DataLoader(
-        dataset_train, batch_size=BATCH_SIZE, shuffle=True
-    )
-    valid_loader = DataLoader(dataset_valid, batch_size=BATCH_SIZE)
 
     # Device
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     # Model
-    n_classes = len(dataset.classes)
-    in_channels = dataset[0][0].shape[0]
+    n_classes = len(classes)
+    in_channels = train_loader.dataset[0][0].shape[0]
     model = CNN(n_classes, in_channels).to(device)
 
     # Train model
@@ -210,7 +240,7 @@ def main():
         args.patience,
         device,
     )
-    print(f"Stopping reason: {stopping_reason}\n")
+    print(f"\nStopping reason: {stopping_reason}\n")
 
     # Evaluate
     display_accuracy(model, valid_loader, device)
