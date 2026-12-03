@@ -9,41 +9,11 @@ from torchvision import transforms
 from torchvision.datasets import ImageFolder
 from tqdm import tqdm
 
+from leaffliction.cnn import CNN
+
 BATCH_SIZE = 64
 TRAIN_RATIO = 0.85
 VALID_RATIO = 0.15
-
-
-class CNN(nn.Module):
-    def __init__(
-        self,
-        n_classes: int,
-        in_channels: int,
-        out_channels: int = 32,
-        kernel_size: tuple[int, int] = (3, 3),
-    ):
-        super().__init__()
-        self.nn = nn.Sequential(
-            nn.Conv2d(
-                in_channels=in_channels,
-                out_channels=out_channels,
-                kernel_size=kernel_size,
-            ),
-            nn.ReLU(),
-            nn.MaxPool2d((2, 2)),
-            nn.Conv2d(
-                in_channels=out_channels,
-                out_channels=out_channels * 2,
-                kernel_size=kernel_size,
-            ),
-            nn.ReLU(),
-            nn.MaxPool2d((2, 2)),
-            nn.Flatten(),
-            nn.LazyLinear(out_features=n_classes),
-        )
-
-    def forward(self, x: torch.Tensor):
-        return self.nn(x)
 
 
 class EarlyStopping:
@@ -130,9 +100,6 @@ def _build_dataset_loaders(
         generator=torch.Generator().manual_seed(42),
     )
     means, stds = _compute_mean_std(dataset_train)
-    dataset.transform = transforms.Compose(
-        [transforms.ToTensor(), transforms.Normalize(means, stds)]
-    )
     train_loader = DataLoader(
         dataset_train, batch_size=BATCH_SIZE, shuffle=True
     )
@@ -229,7 +196,7 @@ def main():
     # Model
     n_classes = len(classes)
     in_channels = train_loader.dataset[0][0].shape[0]
-    model = CNN(n_classes, in_channels).to(device)
+    model = CNN(n_classes, in_channels, means, stds).to(device)
 
     # Train model
     stopping_reason = train(
