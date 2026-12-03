@@ -13,8 +13,15 @@ from cv2.typing import MatLike
 from matplotlib import pyplot as plt
 from tqdm import tqdm
 
-from leaffliction.utils.screen_resolution import retrieve_screen_resolution
-
+from leaffliction.display import fullscreen_figsize
+from leaffliction.images import (
+    count_images,
+    image_subfolders,
+    is_image,
+    list_image_files,
+    read_image,
+    save_image,
+)
 
 BLURRED_KSIZE = (20, 20)
 ILLUMNATION_ALPHA = 1.4
@@ -25,7 +32,6 @@ TL_DISTORTION_FACTOR = np.array([0.1, 0.3])
 BL_DISTORTION_FACTOR = np.array([0.1, 0.7])
 TR_DISTORTION_FACTOR = np.array([0.9, 0.15])
 BR_DISTORTION_FACTOR = np.array([0.9, 0.85])
-IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 
 
 def _parse_cli() -> Namespace:
@@ -51,17 +57,6 @@ def _parse_cli() -> Namespace:
     )
 
     return arg.parse_args()
-
-
-def _is_image(path: Path) -> bool:
-    return path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
-
-
-def _read_image(image_path: Path) -> MatLike:
-    image = cv2.imread(str(image_path))
-    if image is None:
-        raise FileNotFoundError(f"File '{image_path}' was not found.")
-    return image
 
 
 def _no_augmentation(image: MatLike) -> tuple[MatLike, str]:
@@ -134,27 +129,23 @@ AUGMENTATION_TYPE = {
 AUGMENTERS = [augmenter for idx, augmenter in AUGMENTATION_TYPE.items() if idx != 0]
 
 
-def _save_image(path: Path, image: MatLike) -> None:
-    if not cv2.imwrite(str(path), image):
-        raise OSError(f"Failed to write '{path}'.")
-
-
-def _output_path(image_path: Path, title: str) -> Path:
-    return image_path.with_name(f"{image_path.stem}_{title}{image_path.suffix}")
+def _output_path(folder: Path, image_path: Path, title: str) -> Path:
+    return folder / f"{image_path.stem}_{title}{image_path.suffix}"
 
 
 def _display_image_augmentation(image_path: Path) -> None:
-    image = _read_image(image_path)
-    screen_width, screen_height = retrieve_screen_resolution()
-    px = 1 / plt.rcParams["figure.dpi"]
-    plt.figure(figsize=(screen_width * px, screen_height * px))
+    image = read_image(image_path)
+    plt.figure(figsize=fullscreen_figsize())
     type_count = len(AUGMENTATION_TYPE)
     nrows = type_count // 2 - (type_count % 2)
     ncols = type_count // 2 + (type_count % 2)
     for idx, augmenter in AUGMENTATION_TYPE.items():
         augmented_image, title = augmenter(image)
         if title != "Original":
-            _save_image(_output_path(image_path, title), augmented_image)
+            save_image(
+                _output_path(image_path.parent, image_path, title),
+                augmented_image,
+            )
         plt.subplot(nrows, ncols, idx + 1)
         plt.imshow(cv2.cvtColor(augmented_image, cv2.COLOR_BGR2RGB))
         plt.title(title)
@@ -163,23 +154,10 @@ def _display_image_augmentation(image_path: Path) -> None:
     plt.show()
 
 
-def _list_image_files(directory: Path) -> list[Path]:
-    return sorted(
-        [file for file in directory.iterdir() if _is_image(file)],
-        key=lambda file: file.name,
-    )
-
-
 def _resolve_folders(path: Path) -> tuple[list[Path], list[Path]]:
-    subfolders = sorted(
-        [folder for folder in path.iterdir() if folder.is_dir()],
-        key=lambda folder: folder.name,
-    )
-    class_folders = [
-        folder for folder in subfolders if len(_list_image_files(folder)) > 0
-    ]
+    class_folders = image_subfolders(path)
     if not class_folders:
-        if len(_list_image_files(path)) == 0:
+        if count_images(path) == 0:
             return [], []
         class_folders = [path]
 
@@ -195,7 +173,7 @@ def _resolve_folders(path: Path) -> tuple[list[Path], list[Path]]:
 
 
 def _copy_files(original_folder: Path, augmented_folder: Path) -> None:
-    for file in _list_image_files(original_folder):
+    for file in list_image_files(original_folder):
         shutil.copy2(file, augmented_folder / file.name)
 
 
@@ -205,7 +183,7 @@ def _augment_and_write_images(
     count_to_augment: int,
     rng: random.Random,
 ) -> None:
-    file_paths = _list_image_files(original_folder)
+    file_paths = list_image_files(original_folder)
     if count_to_augment == 0:
         return
 
@@ -222,10 +200,11 @@ def _augment_and_write_images(
     rng.shuffle(pairs)
 
     for file_path, augmenter in tqdm(pairs[:count_to_augment]):
-        image = _read_image(file_path)
+        image = read_image(file_path)
         augmented_image, title = augmenter(image)
-        output_path = augmented_folder / (f"{file_path.stem}_{title}{file_path.suffix}")
-        _save_image(output_path, augmented_image)
+        save_image(
+            _output_path(augmented_folder, file_path, title), augmented_image
+        )
 
 
 def _folder_augmentation(path: Path, seed: int) -> int:
@@ -235,7 +214,7 @@ def _folder_augmentation(path: Path, seed: int) -> int:
         return 1
 
     folder_image_counts = {
-        folder.name: len(_list_image_files(folder)) for folder in original_folders
+        folder.name: count_images(folder) for folder in original_folders
     }
     target = max(folder_image_counts.values())
     rng = random.Random(seed)
@@ -263,7 +242,7 @@ def main() -> int:
     path = Path(args.path)
 
     if path.is_file():
-        if not _is_image(path):
+        if not is_image(path):
             print(
                 f"Error: '{path}' is not a supported image.",
                 file=sys.stderr,

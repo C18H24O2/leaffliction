@@ -16,7 +16,6 @@ from tqdm import tqdm
 
 from leaffliction.utils.screen_resolution import retrieve_screen_resolution
 
-
 BLUR_KSIZE = (5, 5)
 BLUR_THRESHOLD = 128
 MIN_COVERAGE = 5.0
@@ -61,6 +60,7 @@ HISTOGRAM_CHANNELS = (
     ("saturation", "saturation", "cyan"),
     ("value", "value", "orange"),
 )
+from leaffliction.images import read_image
 
 
 @dataclass
@@ -84,13 +84,6 @@ def _list_image_files(directory: Path) -> list[Path]:
         (file for file in directory.iterdir() if _is_image(file)),
         key=lambda file: file.name,
     )
-
-
-def _load_image(path: Path) -> MatLike:
-    image = cv2.imread(str(path), cv2.IMREAD_COLOR)
-    if image is None:
-        raise ValueError("could not read image")
-    return image
 
 
 def _remove_small_objects(mask: MatLike) -> MatLike:
@@ -336,7 +329,7 @@ def _fit_for_display(image: MatLike) -> MatLike:
 
 
 def _display_panels(image_path: Path, names: list[str]) -> int:
-    ctx = _build_context(_load_image(image_path))
+    ctx = _build_context(read_image(image_path))
     figure, axes = plt.subplots(2, 4, figsize=_screen_figsize(), squeeze=False)
     for axis in axes.ravel():
         axis.set_axis_off()
@@ -365,7 +358,7 @@ def _process_image(
     names: list[str],
 ) -> None:
     try:
-        ctx = _build_context(_load_image(source))
+        ctx = _build_context(read_image(source))
         folder = destination / relative
         folder.mkdir(parents=True, exist_ok=True)
         for name in names:
