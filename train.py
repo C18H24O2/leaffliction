@@ -108,21 +108,16 @@ def _build_dataset_loaders(
     return train_loader, valid_loader, dataset.classes, means, stds
 
 
-def save_model(model: CNN, model_output: str):
+def save_model(model: CNN, model_output: str, classes: list[str]):
     Path(model_output).parent.mkdir(parents=True, exist_ok=True)
-    torch.save(model.state_dict(), f=model_output)
-
-
-def display_accuracy(model: CNN, valid_loader: DataLoader, device: str):
-    with torch.no_grad():
-        correct = 0
-        for X_batch, y_batch in valid_loader:
-            X_batch = X_batch.to(device)
-            y_batch = y_batch.to(device)
-            y_pred = model(X_batch)
-            correct += (y_pred.argmax(dim=1) == y_batch).sum().item()
-    accuracy = correct / len(valid_loader.dataset)
-    print(f"Validation accuracy: {accuracy:.2f}")
+    torch.save(
+        {
+            "classes": classes,
+            "config": model.config,
+            "state": model.state_dict(),
+        },
+        f=model_output,
+    )
 
 
 @torch.no_grad()
@@ -131,16 +126,20 @@ def evaluate(
     valid_loader: DataLoader,
     criterion: nn.CrossEntropyLoss,
     device: str,
-) -> float:
+) -> tuple[float, float]:
     total_loss = 0
     batch_idx = 0
+    correct = 0
     for X, y in valid_loader:
         batch_idx += 1
         X = X.to(device)
         y = y.to(device)
         y_pred = model(X)
         total_loss += criterion(y_pred, y).item()
-    return total_loss / batch_idx
+        correct += (y_pred.argmax(dim=1) == y).sum().item()
+    accuracy = correct / len(valid_loader.dataset)
+    valid_loss = total_loss / batch_idx
+    return valid_loss, accuracy
 
 
 def train(
@@ -167,11 +166,12 @@ def train(
             optimizer.step()
             pbar.set_postfix(train_loss=f"{loss.item():.2f}")
 
-        valid_loss = evaluate(model, valid_loader, criterion, device)
+        valid_loss, accuracy = evaluate(model, valid_loader, criterion, device)
         early_stopping.update_best_loss(model, valid_loss)
         print(
             f"best_valid_loss={early_stopping.best_loss:.2f} | "
-            f"valid_loss={valid_loss:.2f}"
+            f"valid_loss={valid_loss:.2f} | "
+            f"accuracy={accuracy:.2f}"
         )
         if early_stopping.should_stop():
             stopping_reason = f"early stopping (Epoch {epoch}/{max_epoch})"
@@ -210,10 +210,11 @@ def main():
     print(f"\nStopping reason: {stopping_reason}\n")
 
     # Evaluate
-    display_accuracy(model, valid_loader, device)
+    _, accuracy = evaluate(model, valid_loader, nn.CrossEntropyLoss(), device)
+    print(f"Validation accuracy: {accuracy:.2f}")
 
     # Save model
-    save_model(model, args.model_output)
+    save_model(model, args.model_output, classes)
 
 
 if __name__ == "__main__":
