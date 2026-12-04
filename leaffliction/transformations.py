@@ -19,6 +19,11 @@ ROI_THICKNESS = 2
 CONTOUR_THICKNESS = 2
 LANDMARK_COUNT = 20
 LANDMARK_RADIUS = 3
+GREEN_HUE_MIN = 35
+GREEN_HUE_MAX = 85
+DARK_VALUE_MAX = 25
+LESION_MIN_AREA = 20
+RED = (0, 0, 255)
 HISTOGRAM_CHANNELS = (
     ("blue", "blue", "blue"),
     ("blue-yellow", "blue_yellow", "yellow"),
@@ -94,9 +99,35 @@ def transform_mask(ctx: Context) -> MatLike:
     return pcv.apply_mask(ctx.image, ctx.mask, mask_color="white")
 
 
+def _lesion_mask(ctx: Context) -> MatLike:
+    hsv = cv2.cvtColor(ctx.image, cv2.COLOR_BGR2HSV)
+    hue, _, value = cv2.split(hsv)
+
+    leaf = cv2.erode(ctx.mask, np.ones((5, 5), np.uint8), iterations=2)
+
+    not_green = (hue < GREEN_HUE_MIN) | (hue > GREEN_HUE_MAX)
+    dark = value < DARK_VALUE_MAX
+    lesions = (((not_green | dark) & (leaf > 0)) * 255).astype(np.uint8)
+
+    lesions = cv2.morphologyEx(lesions, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    lesions = cv2.morphologyEx(lesions, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(lesions, 8)
+    cleaned = np.zeros_like(lesions)
+    for i in range(1, count):
+        if stats[i, cv2.CC_STAT_AREA] >= LESION_MIN_AREA:
+            cleaned[labels == i] = 255
+    return cleaned
+
+
 def transform_roi(ctx: Context) -> MatLike:
     output = ctx.image.copy()
-    output[ctx.mask > 0] = GREEN
+    lesions = _lesion_mask(ctx)
+
+    healthy = cv2.bitwise_and(ctx.mask, cv2.bitwise_not(lesions))
+    output[healthy > 0] = GREEN
+    output[lesions > 0] = RED
+
     left, top, width, height = _mask_bbox(ctx.mask)
     cv2.rectangle(
         output,
