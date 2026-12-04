@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser, Namespace
 
 import torch
@@ -30,7 +31,10 @@ def _parse_cli() -> Namespace:
 
 @torch.no_grad()
 def _predict(model: CNN, image: Image.Image, classes: list[str]):
-    X = transforms.ToTensor()(image)
+    X = transforms.Compose([
+        transforms.Resize((256, 256)),
+        transforms.ToTensor()
+    ])(image)
     X = X.unsqueeze(0)
     y_pred = model(X).argmax(dim=1).item()
     print(f"Predicted class: {classes[y_pred]}")
