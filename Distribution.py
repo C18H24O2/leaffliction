@@ -84,7 +84,9 @@ def _display_bar_chart(
 
 def _display_charts(plant_subfolders: dict[str, list[Path]]):
     axes = _create_figure(len(plant_subfolders))
-    for idx, (plant_category, subfolders) in enumerate(plant_subfolders.items()):
+    for idx, (plant_category, subfolders) in enumerate(
+        plant_subfolders.items()
+    ):
         labels = [subfolder.name for subfolder in subfolders]
         distribution = [count_images(subfolder) for subfolder in subfolders]
         _display_pie_chart(axes[idx, 0], distribution, labels, plant_category)
