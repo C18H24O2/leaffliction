@@ -23,11 +23,6 @@ from leaffliction.images import (
     save_image,
 )
 
-BLURRED_KSIZE = (20, 20)
-ILLUMNATION_ALPHA = 1.4
-ILLUMNATION_BETA = 70
-X_CROP_FACTOR = 5
-Y_CROP_FACTOR = 5
 TL_DISTORTION_FACTOR = np.array([0.1, 0.3])
 BL_DISTORTION_FACTOR = np.array([0.1, 0.7])
 TR_DISTORTION_FACTOR = np.array([0.9, 0.15])
@@ -64,35 +59,56 @@ def _no_augmentation(image: MatLike) -> tuple[MatLike, str]:
 
 
 def _flip(image: MatLike) -> tuple[MatLike, str]:
-    return cv2.flip(image, 0), "Flip"
+    flip_code = random.choice([0, 1, 2])
+    if flip_code == 2:
+        new_image = cv2.flip(image, 0)
+        new_image = cv2.flip(new_image, 1)
+        return new_image, "Flip"
+    return cv2.flip(image, flip_code), "Flip"
 
 
 def _rotate(image: MatLike) -> tuple[MatLike, str]:
-    return cv2.rotate(image, cv2.ROTATE_90_CLOCKWISE), "Rotate"
+    angle = random.choice(range(1, 360))
+    height, width = image.shape[:2]
+    center = (width // 2, height // 2)
+    scale = 1.0
+
+    rotation_matrix = cv2.getRotationMatrix2D(center, angle, scale)
+    rotated_image = cv2.warpAffine(image, rotation_matrix, (width, height))
+    return rotated_image, "Rotate"
 
 
 def _blur(image: MatLike) -> tuple[MatLike, str]:
-    return cv2.blur(image, BLURRED_KSIZE), "Blur"
+    blurred_ksize = random.choice(range(2, 21))
+    return cv2.blur(image, (blurred_ksize, blurred_ksize)), "Blur"
 
 
 def _illumination(image: MatLike) -> tuple[MatLike, str]:
+    illumination_alpha = random.choice(range(3, 7))
+    illumination_beta = random.choice(range(1, 30))
     return cv2.convertScaleAbs(
         image,
-        alpha=ILLUMNATION_ALPHA,
-        beta=ILLUMNATION_BETA,
+        alpha=10 / illumination_alpha,
+        beta=illumination_beta,
     ), "Illumination"
 
 
 def _crop(image: MatLike) -> tuple[MatLike, str]:
     height = image.shape[0]
     width = image.shape[1]
-    width_crop = width // X_CROP_FACTOR
-    height_crop = height // Y_CROP_FACTOR
+    axis = width if width <= height else height
+    factor = random.choice(range(3, axis // 10))
+    width_crop = width // factor
+    height_crop = height // factor
 
     return image[
-        height_crop : height - height_crop,
-        width_crop : width - width_crop,
+        height_crop:height - height_crop,
+        width_crop:width - width_crop,
     ], "Crop"
+
+
+def _randfloat(min: float, max: float) -> float:
+    return random.random() * (max - min) + min
 
 
 def _distortion(image: MatLike) -> tuple[MatLike, str]:
@@ -100,10 +116,12 @@ def _distortion(image: MatLike) -> tuple[MatLike, str]:
     image_2d_shape = np.array(new_shape)
     width = image_2d_shape[0]
     height = image_2d_shape[1]
-    tl = image_2d_shape * TL_DISTORTION_FACTOR
-    bl = image_2d_shape * BL_DISTORTION_FACTOR
-    tr = image_2d_shape * TR_DISTORTION_FACTOR
-    br = image_2d_shape * BR_DISTORTION_FACTOR
+
+    factor = 0.4
+    tl = image_2d_shape * (_randfloat(0, factor), _randfloat(0, factor))
+    tr = image_2d_shape * (_randfloat(1 - factor, 1), _randfloat(0, factor))
+    bl = image_2d_shape * (_randfloat(0, factor), _randfloat(1 - factor, 1))
+    br = image_2d_shape * (_randfloat(1 - factor, 1), _randfloat(1 - factor, 1))
 
     pt1 = np.array([tl, bl, tr, br], dtype=np.float32)
     pt2 = np.array(
@@ -126,7 +144,9 @@ AUGMENTATION_TYPE = {
     5: _crop,
     6: _distortion,
 }
-AUGMENTERS = [augmenter for idx, augmenter in AUGMENTATION_TYPE.items() if idx != 0]
+AUGMENTERS = [
+    augmenter for idx, augmenter in AUGMENTATION_TYPE.items() if idx != 0
+]
 
 
 def _output_path(folder: Path, image_path: Path, title: str) -> Path:
@@ -141,16 +161,10 @@ def _display_image_augmentation(image_path: Path) -> None:
     ncols = type_count // 2 + (type_count % 2)
     for idx, augmenter in AUGMENTATION_TYPE.items():
         augmented_image, title = augmenter(image)
-        if title != "Original":
-            save_image(
-                _output_path(image_path.parent, image_path, title),
-                augmented_image,
-            )
         plt.subplot(nrows, ncols, idx + 1)
         plt.imshow(cv2.cvtColor(augmented_image, cv2.COLOR_BGR2RGB))
         plt.title(title)
 
-    plt.tight_layout()
     plt.show()
 
 
@@ -195,7 +209,9 @@ def _augment_and_write_images(
         )
 
     pairs = [
-        (file_path, augmenter) for file_path in file_paths for augmenter in AUGMENTERS
+        (file_path, augmenter)
+        for file_path in file_paths
+        for augmenter in AUGMENTERS
     ]
     rng.shuffle(pairs)
 
@@ -219,7 +235,9 @@ def _folder_augmentation(path: Path, seed: int) -> int:
     target = max(folder_image_counts.values())
     rng = random.Random(seed)
 
-    for original_folder, augmented_folder in zip(original_folders, augmented_folders):
+    for original_folder, augmented_folder in zip(
+        original_folders, augmented_folders
+    ):
         _copy_files(original_folder, augmented_folder)
         image_count = folder_image_counts[original_folder.name]
         count_to_augment = target - image_count
