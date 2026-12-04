@@ -1,10 +1,24 @@
+#!/usr/bin/env python3
+
 import copy
-from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser, Namespace
+from argparse import (
+    ArgumentDefaultsHelpFormatter,
+    ArgumentParser,
+    Namespace,
+    ArgumentTypeError
+)
+import os
 from pathlib import Path
 
+from leaffliction.datasetTransformer import DatasetTransformer
+from leaffliction.transformations import (
+    transform_analyze,
+    transform_mask,
+    transform_roi
+)
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, Subset, random_split
+from torch.utils.data import DataLoader, Subset, TensorDataset, random_split
 from torchvision import transforms
 from torchvision.datasets import ImageFolder
 from tqdm import tqdm
@@ -39,6 +53,15 @@ class EarlyStopping:
             model.load_state_dict(self.best_parameters)
 
 
+def _check_dropout_value(value: str) -> float:
+    f = float(value)
+    if f < 0 or f > 1:
+        raise ArgumentTypeError(
+            "Dropout value must be a float between 0 and 1"
+        )
+    return f
+
+
 def _parse_cli() -> Namespace:
     arg = ArgumentParser(
         description="CNN training program",
@@ -69,6 +92,12 @@ def _parse_cli() -> Namespace:
         type=int,
         default=20,
     )
+    arg.add_argument(
+        "--dropout",
+        help="Dropout probability to prevent overfitting",
+        type=_check_dropout_value,
+        default=0.5,
+    )
 
     return arg.parse_args()
 
@@ -77,10 +106,12 @@ def _compute_mean_std(
     dataset_train: Subset,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     loader = DataLoader(dataset_train, batch_size=256)
-    channel_sum = torch.zeros(3)
-    channel_sum_sq = torch.zeros(3)
+    n_channels = dataset_train[0][0].shape[0]
+    channel_sum = torch.zeros(n_channels)
+    channel_sum_sq = torch.zeros(n_channels)
     n_pixels = 0
     for X, _ in loader:
+        X = X.float() / 255
         channel_sum += X.sum(dim=(0, 2, 3))
         channel_sum_sq += (X**2).sum(dim=(0, 2, 3))
         n_pixels += X.shape[0] * X.shape[2] * X.shape[3]
@@ -90,12 +121,30 @@ def _compute_mean_std(
     return means, stds
 
 
+def _transform_dataset(dataset: ImageFolder):
+    loader = DataLoader(dataset, batch_size=32)
+    X, y = zip(*tqdm(loader, desc="Transforming images"))
+    return TensorDataset(torch.cat(X), torch.cat(y))
+
+
 def _build_dataset_loaders(
     folder_path: str,
 ) -> tuple[DataLoader, DataLoader, list[str], torch.Tensor, torch.Tensor]:
-    dataset = ImageFolder(folder_path, transform=transforms.ToTensor())
+    dataset = ImageFolder(
+        folder_path,
+        transform=transforms.Compose([
+            transforms.Resize((256, 256)),
+            transforms.ToTensor()
+            # DatasetTransformer([
+            #     transform_mask,
+            #     transform_roi,
+            #     transform_analyze
+            # ])
+        ])
+    )
+    transformed_dataset = _transform_dataset(dataset)
     dataset_train, dataset_valid = random_split(
-        dataset,
+        transformed_dataset,
         [TRAIN_RATIO, VALID_RATIO],
         generator=torch.Generator().manual_seed(42),
     )
@@ -127,6 +176,7 @@ def evaluate(
     criterion: nn.CrossEntropyLoss,
     device: str,
 ) -> tuple[float, float]:
+    model.eval()
     total_loss = 0
     batch_idx = 0
     correct = 0
@@ -139,6 +189,7 @@ def evaluate(
         correct += (y_pred.argmax(dim=1) == y).sum().item()
     accuracy = correct / len(valid_loader.dataset)
     valid_loss = total_loss / batch_idx
+    model.train()
     return valid_loss, accuracy
 
 
@@ -174,7 +225,7 @@ def train(
             f"accuracy={accuracy:.2f}"
         )
         if early_stopping.should_stop():
-            stopping_reason = f"early stopping (Epoch {epoch}/{max_epoch})"
+            stopping_reason = f"early stopping (Epoch {epoch + 1}/{max_epoch})"
             break
 
     early_stopping.restore_best_parameters(model)
@@ -196,7 +247,11 @@ def main():
     # Model
     n_classes = len(classes)
     in_channels = train_loader.dataset[0][0].shape[0]
-    model = CNN(n_classes, in_channels, means, stds).to(device)
+    model = CNN(
+        n_classes, in_channels,
+        means, stds,
+        p_dropout=args.dropout
+    ).to(device)
 
     # Train model
     stopping_reason = train(

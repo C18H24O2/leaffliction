@@ -13,6 +13,7 @@ dependencies = [
 	"matplotlib>=3.11.2",
 	"numpy>=2.5.5",
 	"opencv-python>=5.1.0.95",
+	"pillow>=13.0.0",
 	"plantcv>=4.7",
 	"scikit-image>0.19.3",
 	"torch>=2.15.0",
