@@ -1,6 +1,9 @@
+## Done?
 - Crop size
-- Transorfmation before training
 - try/except
+- ROI transformation
+
+## Actual Todo
+- Transorfmation before training
 - overfit
 - Set generation limit with Transformation.py for examples
-- ROI transformation
