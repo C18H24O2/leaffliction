@@ -1,0 +1,6 @@
+- Crop size
+- Transorfmation before training
+- try/except
+- overfit
+- Set generation limit with Transformation.py for examples
+- ROI transformation
