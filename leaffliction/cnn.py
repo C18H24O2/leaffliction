@@ -14,6 +14,7 @@ class CNN(nn.Module):
         stds: torch.Tensor | None = None,
         out_channels: int = 32,
         kernel_size: tuple[int, int] = (3, 3),
+        p_dropout: float = 0.5
     ):
         super().__init__()
         self.nn = nn.Sequential(
@@ -24,6 +25,7 @@ class CNN(nn.Module):
             ),
             nn.ReLU(),
             nn.MaxPool2d((2, 2)),
+            nn.Dropout(p_dropout),
             nn.Conv2d(
                 in_channels=out_channels,
                 out_channels=out_channels * 2,
@@ -31,6 +33,7 @@ class CNN(nn.Module):
             ),
             nn.ReLU(),
             nn.MaxPool2d((2, 2)),
+            nn.Dropout(p_dropout),
             nn.Flatten(),
             nn.LazyLinear(out_features=n_classes),
         )
@@ -48,6 +51,7 @@ class CNN(nn.Module):
         }
 
     def forward(self, x: torch.Tensor):
+        x = x.float() / 255
         means_reshaped = self.means.view(-1, 1, 1)
         stds_reshaped = self.stds.view(-1, 1, 1)
         X_standardized = (x - means_reshaped) / stds_reshaped
