@@ -71,7 +71,7 @@ def _parse_cli() -> Namespace:
         "--model-output",
         help="Path to save the model parameters to",
         type=str,
-        default="model.pt",
+        default="models/model.pt",
     )
     arg.add_argument(
         "--preprocess",
@@ -81,7 +81,7 @@ def _parse_cli() -> Namespace:
             "'mask-lesion' = background removed + lesion mask channel"
         ),
         choices=PREPROCESS_MODES,
-        default="mask",
+        default="mask-lesion",
     )
     arg.add_argument(
         "--image-size",

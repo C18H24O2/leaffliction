@@ -25,7 +25,7 @@ def _parse_cli() -> Namespace:
         "--model-path",
         help="Path to load the model parameters from",
         type=str,
-        default="model.pt",
+        default="models/model.pt",
     )
 
     return arg.parse_args()
