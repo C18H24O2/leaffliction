@@ -4,3 +4,6 @@ images/
 .vscode/
 __pycache__
 .python-version
+augmented_directory/
+*.pt
+!models/*.pt
