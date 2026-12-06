@@ -2,6 +2,23 @@ import torch
 from torch import nn
 
 
+def _block(
+    in_channels: int, out_channels: int, kernel_size: tuple[int, int]
+) -> nn.Sequential:
+    return nn.Sequential(
+        nn.Conv2d(
+            in_channels,
+            out_channels,
+            kernel_size,
+            padding=(kernel_size[0] // 2, kernel_size[1] // 2),
+            bias=False,
+        ),
+        nn.BatchNorm2d(out_channels),
+        nn.ReLU(),
+        nn.MaxPool2d(2),
+    )
+
+
 class CNN(nn.Module):
     means: torch.Tensor
     stds: torch.Tensor
@@ -12,30 +29,21 @@ class CNN(nn.Module):
         in_channels: int,
         means: torch.Tensor | None = None,
         stds: torch.Tensor | None = None,
-        out_channels: int = 32,
+        width: int = 32,
         kernel_size: tuple[int, int] = (3, 3),
-        p_dropout: float = 0.5
+        p_dropout: float = 0.3,
     ):
         super().__init__()
-        self.nn = nn.Sequential(
-            nn.Conv2d(
-                in_channels=in_channels,
-                out_channels=out_channels,
-                kernel_size=kernel_size,
-            ),
-            nn.ReLU(),
-            nn.MaxPool2d((2, 2)),
-            nn.Dropout(p_dropout),
-            nn.Conv2d(
-                in_channels=out_channels,
-                out_channels=out_channels * 2,
-                kernel_size=kernel_size,
-            ),
-            nn.ReLU(),
-            nn.MaxPool2d((2, 2)),
-            nn.Dropout(p_dropout),
+        widths = [in_channels, width, width * 2, width * 4, width * 8]
+        self.net = nn.Sequential(
+            *[
+                _block(widths[i], widths[i + 1], kernel_size)
+                for i in range(len(widths) - 1)
+            ],
+            nn.AdaptiveAvgPool2d(1),
             nn.Flatten(),
-            nn.LazyLinear(out_features=n_classes),
+            nn.Dropout(p_dropout),
+            nn.Linear(widths[-1], n_classes),
         )
         self.register_buffer(
             "means", means if means is not None else torch.zeros(in_channels)
@@ -46,13 +54,13 @@ class CNN(nn.Module):
         self.config = {
             "n_classes": n_classes,
             "in_channels": in_channels,
-            "out_channels": out_channels,
+            "width": width,
             "kernel_size": kernel_size,
         }
 
     def forward(self, x: torch.Tensor):
         x = x.float() / 255
-        means_reshaped = self.means.view(-1, 1, 1)
-        stds_reshaped = self.stds.view(-1, 1, 1)
-        X_standardized = (x - means_reshaped) / stds_reshaped
-        return self.nn(X_standardized)
+        x = (x - self.means.view(1, -1, 1, 1)) / (
+            self.stds.view(1, -1, 1, 1) + 1e-6
+        )
+        return self.net(x)

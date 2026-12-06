@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 from argparse import ArgumentDefaultsHelpFormatter, ArgumentParser, Namespace
+from pathlib import Path
 
+import cv2
 import torch
-from PIL import Image
-from torchvision import transforms
-from torchvision.datasets.folder import default_loader
+from matplotlib import pyplot as plt
 
 from leaffliction.cnn import CNN
+from leaffliction.images import read_image
+from leaffliction.preprocess import preprocess
 
 
 def _parse_cli() -> Namespace:
@@ -29,26 +31,38 @@ def _parse_cli() -> Namespace:
     return arg.parse_args()
 
 
-@torch.no_grad()
-def _predict(model: CNN, image: Image.Image, classes: list[str]):
-    X = transforms.Compose([
-        transforms.Resize((256, 256)),
-        transforms.ToTensor()
-    ])(image)
-    X = X.unsqueeze(0)
-    y_pred = model(X).argmax(dim=1).item()
-    print(f"Predicted class: {classes[y_pred]}")
+def _display(original, transformed, class_name: str) -> None:
+    figure, axes = plt.subplots(1, 2, figsize=(8, 4.6))
+    axes[0].imshow(cv2.cvtColor(original, cv2.COLOR_BGR2RGB))
+    axes[0].set_title("Original")
+    axes[1].imshow(transformed[:, :, :3])
+    axes[1].set_title("Transformed")
+    for axis in axes:
+        axis.axis("off")
+    figure.suptitle(f"Class predicted : {class_name}", fontsize=16)
+    figure.tight_layout()
+    plt.show()
 
 
 def main():
     args = _parse_cli()
 
-    saved_model = torch.load(args.model_path)
+    saved_model = torch.load(args.model_path, map_location="cpu")
     model = CNN(**saved_model["config"])
     model.load_state_dict(saved_model["state"])
-    image = default_loader(args.image_path)
+    model.eval()
+    classes = saved_model["classes"]
+    options = saved_model["preprocess"]
 
-    _predict(model, image, saved_model["classes"])
+    image = read_image(Path(args.image_path))
+    transformed = preprocess(image, options["mode"], options["size"])
+    X = torch.from_numpy(transformed).permute(2, 0, 1).unsqueeze(0)
+    with torch.no_grad():
+        probabilities = model(X).softmax(dim=1)[0]
+    best = int(probabilities.argmax())
+    print(f"Predicted class: {classes[best]} ({probabilities[best]:.1%})")
+
+    _display(image, transformed, classes[best])
 
 
 if __name__ == "__main__":

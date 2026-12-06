@@ -99,7 +99,7 @@ def transform_mask(ctx: Context) -> MatLike:
     return pcv.apply_mask(ctx.image, ctx.mask, mask_color="white")
 
 
-def _lesion_mask(ctx: Context) -> MatLike:
+def lesion_mask(ctx: Context) -> MatLike:
     hsv = cv2.cvtColor(ctx.image, cv2.COLOR_BGR2HSV)
     hue, _, value = cv2.split(hsv)
 
@@ -122,7 +122,7 @@ def _lesion_mask(ctx: Context) -> MatLike:
 
 def transform_roi(ctx: Context) -> MatLike:
     output = ctx.image.copy()
-    lesions = _lesion_mask(ctx)
+    lesions = lesion_mask(ctx)
 
     healthy = cv2.bitwise_and(ctx.mask, cv2.bitwise_not(lesions))
     output[healthy > 0] = GREEN

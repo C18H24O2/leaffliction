@@ -4,29 +4,22 @@ import copy
 from argparse import (
     ArgumentDefaultsHelpFormatter,
     ArgumentParser,
+    ArgumentTypeError,
     Namespace,
-    ArgumentTypeError
 )
-import os
 from pathlib import Path
 
-from leaffliction.datasetTransformer import DatasetTransformer
-from leaffliction.transformations import (
-    transform_analyze,
-    transform_mask,
-    transform_roi
-)
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, Subset, TensorDataset, random_split
-from torchvision import transforms
-from torchvision.datasets import ImageFolder
+from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
 from leaffliction.cnn import CNN
+from leaffliction.dataset import load_tensors
+from leaffliction.preprocess import PREPROCESS_MODES, n_channels
+from leaffliction.splits import collect_samples, split_samples
 
 BATCH_SIZE = 64
-TRAIN_RATIO = 0.85
 VALID_RATIO = 0.15
 
 
@@ -81,6 +74,22 @@ def _parse_cli() -> Namespace:
         default="model.pt",
     )
     arg.add_argument(
+        "--preprocess",
+        help=(
+            "Transformation applied to every image before the CNN: "
+            "'none' = raw image, 'mask' = background removed, "
+            "'mask-lesion' = background removed + lesion mask channel"
+        ),
+        choices=PREPROCESS_MODES,
+        default="mask",
+    )
+    arg.add_argument(
+        "--image-size",
+        help="Images are resized to size x size before training",
+        type=int,
+        default=128,
+    )
+    arg.add_argument(
         "--learning-rate",
         help="Learning rate used for training",
         type=float,
@@ -94,59 +103,55 @@ def _parse_cli() -> Namespace:
     )
     arg.add_argument(
         "--dropout",
-        help="Dropout probability to prevent overfitting",
+        help="Dropout probability before the classifier",
         type=_check_dropout_value,
-        default=0.5,
+        default=0.3,
+    )
+    arg.add_argument(
+        "--seed",
+        help="Seed for the train / validation split and the weights",
+        type=int,
+        default=42,
     )
 
     return arg.parse_args()
 
 
 def _compute_mean_std(
-    dataset_train: Subset,
+    dataset_train: TensorDataset,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     loader = DataLoader(dataset_train, batch_size=256)
-    n_channels = dataset_train[0][0].shape[0]
-    channel_sum = torch.zeros(n_channels)
-    channel_sum_sq = torch.zeros(n_channels)
+    n_ch = dataset_train.tensors[0].shape[1]
+    channel_sum = torch.zeros(n_ch, dtype=torch.float64)
+    channel_sum_sq = torch.zeros(n_ch, dtype=torch.float64)
     n_pixels = 0
     for X, _ in loader:
-        X = X.float() / 255
+        X = X.double() / 255
         channel_sum += X.sum(dim=(0, 2, 3))
         channel_sum_sq += (X**2).sum(dim=(0, 2, 3))
         n_pixels += X.shape[0] * X.shape[2] * X.shape[3]
 
     means = channel_sum / n_pixels
-    stds = ((channel_sum_sq / n_pixels) - means**2).sqrt()
-    return means, stds
-
-
-def _transform_dataset(dataset: ImageFolder):
-    loader = DataLoader(dataset, batch_size=32)
-    X, y = zip(*tqdm(loader, desc="Transforming images"))
-    return TensorDataset(torch.cat(X), torch.cat(y))
+    stds = ((channel_sum_sq / n_pixels) - means**2).clamp_min(0).sqrt()
+    return means.float(), stds.float()
 
 
 def _build_dataset_loaders(
-    folder_path: str,
+    args: Namespace,
 ) -> tuple[DataLoader, DataLoader, list[str], torch.Tensor, torch.Tensor]:
-    dataset = ImageFolder(
-        folder_path,
-        transform=transforms.Compose([
-            transforms.Resize((256, 256)),
-            transforms.ToTensor()
-            # DatasetTransformer([
-            #     transform_mask,
-            #     transform_roi,
-            #     transform_analyze
-            # ])
-        ])
+    samples, classes = collect_samples(Path(args.path))
+    train_samples, valid_samples = split_samples(
+        samples, VALID_RATIO, args.seed
     )
-    transformed_dataset = _transform_dataset(dataset)
-    dataset_train, dataset_valid = random_split(
-        transformed_dataset,
-        [TRAIN_RATIO, VALID_RATIO],
-        generator=torch.Generator().manual_seed(42),
+    print(
+        f"{len(classes)} classes | {len(train_samples)} train images | "
+        f"{len(valid_samples)} validation images (originals only)"
+    )
+    dataset_train = load_tensors(
+        train_samples, args.preprocess, args.image_size, "Preprocess train"
+    )
+    dataset_valid = load_tensors(
+        valid_samples, args.preprocess, args.image_size, "Preprocess valid"
     )
     means, stds = _compute_mean_std(dataset_train)
     train_loader = DataLoader(
@@ -154,15 +159,21 @@ def _build_dataset_loaders(
     )
     valid_loader = DataLoader(dataset_valid, batch_size=BATCH_SIZE)
 
-    return train_loader, valid_loader, dataset.classes, means, stds
+    return train_loader, valid_loader, classes, means, stds
 
 
-def save_model(model: CNN, model_output: str, classes: list[str]):
+def save_model(
+    model: CNN,
+    model_output: str,
+    classes: list[str],
+    preprocess: dict,
+):
     Path(model_output).parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
             "classes": classes,
             "config": model.config,
+            "preprocess": preprocess,
             "state": model.state_dict(),
         },
         f=model_output,
@@ -193,6 +204,30 @@ def evaluate(
     return valid_loss, accuracy
 
 
+@torch.no_grad()
+def report_per_class(
+    model: CNN,
+    valid_loader: DataLoader,
+    classes: list[str],
+    device: str,
+) -> None:
+    model.eval()
+    correct = torch.zeros(len(classes))
+    total = torch.zeros(len(classes))
+    for X, y in valid_loader:
+        pred = model(X.to(device)).argmax(dim=1).cpu()
+        for label in range(len(classes)):
+            selected = y == label
+            total[label] += selected.sum()
+            correct[label] += (pred[selected] == label).sum()
+    model.train()
+    for label, name in enumerate(classes):
+        n = int(total[label])
+        ok = int(correct[label])
+        rate = ok / n if n else float("nan")
+        print(f"  {name:<30} {rate:6.1%} ({ok}/{n})")
+
+
 def train(
     model: CNN,
     train_loader: DataLoader,
@@ -204,7 +239,10 @@ def train(
     max_epoch = 100
     early_stopping = EarlyStopping(patience=patience)
     criterion = nn.CrossEntropyLoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, factor=0.5, patience=3
+    )
     stopping_reason = "max epoch reached"
     for epoch in range(max_epoch):
         pbar = tqdm(train_loader, desc=f"Epoch {epoch + 1}/{max_epoch}")
@@ -218,6 +256,7 @@ def train(
             pbar.set_postfix(train_loss=f"{loss.item():.2f}")
 
         valid_loss, accuracy = evaluate(model, valid_loader, criterion, device)
+        scheduler.step(valid_loss)
         early_stopping.update_best_loss(model, valid_loss)
         print(
             f"best_valid_loss={early_stopping.best_loss:.2f} | "
@@ -235,22 +274,23 @@ def train(
 
 def main():
     args = _parse_cli()
+    torch.manual_seed(args.seed)
 
     # Dataset
     train_loader, valid_loader, classes, means, stds = _build_dataset_loaders(
-        args.path
+        args
     )
 
     # Device
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     # Model
-    n_classes = len(classes)
-    in_channels = train_loader.dataset[0][0].shape[0]
     model = CNN(
-        n_classes, in_channels,
-        means, stds,
-        p_dropout=args.dropout
+        len(classes),
+        n_channels(args.preprocess),
+        means,
+        stds,
+        p_dropout=args.dropout,
     ).to(device)
 
     # Train model
@@ -266,10 +306,16 @@ def main():
 
     # Evaluate
     _, accuracy = evaluate(model, valid_loader, nn.CrossEntropyLoss(), device)
-    print(f"Validation accuracy: {accuracy:.2f}")
+    print(f"Validation accuracy: {accuracy:.2%}")
+    report_per_class(model, valid_loader, classes, device)
 
     # Save model
-    save_model(model, args.model_output, classes)
+    save_model(
+        model,
+        args.model_output,
+        classes,
+        {"mode": args.preprocess, "size": args.image_size},
+    )
 
 
 if __name__ == "__main__":
