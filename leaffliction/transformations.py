@@ -109,8 +109,10 @@ def lesion_mask(ctx: Context) -> MatLike:
     dark = value < DARK_VALUE_MAX
     lesions = (((not_green | dark) & (leaf > 0)) * 255).astype(np.uint8)
 
-    lesions = cv2.morphologyEx(lesions, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    lesions = cv2.morphologyEx(lesions, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    lesions = cv2.morphologyEx(lesions, cv2.MORPH_OPEN, np.ones((3, 3),
+                                                                np.uint8))
+    lesions = cv2.morphologyEx(lesions, cv2.MORPH_CLOSE, np.ones((5, 5),
+                                                                 np.uint8))
 
     count, labels, stats, _ = cv2.connectedComponentsWithStats(lesions, 8)
     cleaned = np.zeros_like(lesions)

@@ -107,7 +107,7 @@ def _crop(image: MatLike) -> tuple[MatLike, str]:
     ], "Crop"
 
 
-def _randfloat(min: float, max: float) -> float:
+def _rand(min: float, max: float) -> float:
     return random.random() * (max - min) + min
 
 
@@ -118,10 +118,10 @@ def _distortion(image: MatLike) -> tuple[MatLike, str]:
     height = image_2d_shape[1]
 
     factor = 0.4
-    tl = image_2d_shape * (_randfloat(0, factor), _randfloat(0, factor))
-    tr = image_2d_shape * (_randfloat(1 - factor, 1), _randfloat(0, factor))
-    bl = image_2d_shape * (_randfloat(0, factor), _randfloat(1 - factor, 1))
-    br = image_2d_shape * (_randfloat(1 - factor, 1), _randfloat(1 - factor, 1))
+    tl = image_2d_shape * (_rand(0, factor), _rand(0, factor))
+    tr = image_2d_shape * (_rand(1 - factor, 1), _rand(0, factor))
+    bl = image_2d_shape * (_rand(0, factor), _rand(1 - factor, 1))
+    br = image_2d_shape * (_rand(1 - factor, 1), _rand(1 - factor, 1))
 
     pt1 = np.array([tl, bl, tr, br], dtype=np.float32)
     pt2 = np.array(
