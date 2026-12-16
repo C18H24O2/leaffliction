@@ -2,14 +2,8 @@ from pathlib import Path
 
 import cv2
 from cv2.typing import MatLike
-from plantcv import plantcv as pcv
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
-
-
-def load_image(path: str):
-    img, _, _ = pcv.readimage(filename=path)
-    return img
 
 
 def save_image(path: Path, image: MatLike) -> None:

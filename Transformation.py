@@ -32,7 +32,6 @@ from leaffliction.transformations import (
 )
 
 MAX_DISPLAY_SIZE = 1024
-IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 DISPLAY_TITLES = {
     "Original": "Original",
     "Blur": "Gaussian blur",
@@ -217,7 +216,6 @@ def _batch_mode(source: Path, destination: Path, names: list[str]) -> int:
     if not _prepare_destination(destination):
         return 1
 
-    # plt.switch_backend("Agg")
     failed = False
     for source_path, relative in tqdm(images):
         try:

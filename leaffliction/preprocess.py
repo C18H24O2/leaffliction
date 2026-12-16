@@ -15,7 +15,7 @@ cv2.setNumThreads(1)
 
 PREPROCESS_MODES = ("none", "mask", "mask-lesion")
 AUGMENTATION_SUFFIX = re.compile(
-    r"_(Flip|Rotate|Skew|Shear|Crop|Distortion|Blur|Illumination)$"
+    r"_(Flip|Rotate|Crop|Distortion|Blur|Illumination)$"
 )
 
 

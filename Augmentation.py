@@ -23,11 +23,6 @@ from leaffliction.images import (
     save_image,
 )
 
-TL_DISTORTION_FACTOR = np.array([0.1, 0.3])
-BL_DISTORTION_FACTOR = np.array([0.1, 0.7])
-TR_DISTORTION_FACTOR = np.array([0.9, 0.15])
-BR_DISTORTION_FACTOR = np.array([0.9, 0.85])
-
 
 def _parse_cli() -> Namespace:
     arg = argparse.ArgumentParser(
