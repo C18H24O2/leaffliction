@@ -39,9 +39,9 @@ def _parse_cli() -> Namespace:
         "path",
         help=(
             "Path to an image file or a directory. "
-            "If an image is provided, transformations are displayed and saved "
-            "next to the source image. If a directory is provided, augmented "
-            "images are written to augmented_directory."
+            "If an image is provided, its augmentations are displayed. "
+            "If a directory is provided, classes are balanced by writing "
+            "augmented images to augmented_directory."
         ),
     )
     arg.add_argument(
@@ -165,6 +165,7 @@ def _display_image_augmentation(image_path: Path) -> None:
         plt.imshow(cv2.cvtColor(augmented_image, cv2.COLOR_BGR2RGB))
         plt.title(title)
 
+    plt.tight_layout()
     plt.show()
 
 
