@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import copy
+import sys
 from argparse import (
     ArgumentDefaultsHelpFormatter,
     ArgumentParser,
@@ -53,6 +54,11 @@ def _check_dropout_value(value: str) -> float:
             "Dropout value must be a float between 0 and 1"
         )
     return f
+
+
+def _fail(message: str) -> int:
+    print(f"Error: {message}", file=sys.stderr)
+    return 1
 
 
 def _parse_cli() -> Namespace:
@@ -143,6 +149,10 @@ def _build_dataset_loaders(
     train_samples, valid_samples = split_samples(
         samples, VALID_RATIO, args.seed
     )
+    if not valid_samples:
+        raise ValueError(
+            "validation set is empty: the dataset is too small."
+        )
     print(
         f"{len(classes)} classes | {len(train_samples)} train images | "
         f"{len(valid_samples)} validation images (originals only)"
@@ -272,14 +282,20 @@ def train(
     return stopping_reason
 
 
-def main():
+def main() -> int:
     args = _parse_cli()
+    path = Path(args.path)
+    if not path.is_dir():
+        return _fail(f"'{path}' is not a directory.")
     torch.manual_seed(args.seed)
 
     # Dataset
-    train_loader, valid_loader, classes, means, stds = _build_dataset_loaders(
-        args
-    )
+    try:
+        train_loader, valid_loader, classes, means, stds = (
+            _build_dataset_loaders(args)
+        )
+    except ValueError as error:
+        return _fail(str(error))
 
     # Device
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -316,7 +332,8 @@ def main():
         classes,
         {"mode": args.preprocess, "size": args.image_size},
     )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
