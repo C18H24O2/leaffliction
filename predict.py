@@ -68,7 +68,10 @@ def main() -> int:
     if not is_image(image_path):
         return _fail(f"'{image_path}' is not a supported image.")
     if not model_path.is_file():
-        return _fail(f"'{model_path}' not found, run train.py first.")
+        return _fail(
+            f"'{model_path}' not found: run train.py, or download "
+            "model.pt from the GitHub releases."
+        )
 
     try:
         model, classes, options = _load_model(model_path)
