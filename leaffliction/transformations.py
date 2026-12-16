@@ -6,9 +6,10 @@ from dataclasses import dataclass
 import matplotlib.pyplot as plt
 
 
-MIN_OBJECT_FRACTION = 0.002
 MIN_COVERAGE = 5.0
-MAX_COVERAGE = 95.0
+BORDER_WIDTH = 6
+MIN_BACKGROUND_SAMPLES = 50
+MIN_REGION_FRACTION = 0.1
 BLUR_KSIZE = (5, 5)
 BLUR_THRESHOLD = 128
 BLUE = (255, 0, 0)
@@ -20,8 +21,9 @@ CONTOUR_THICKNESS = 2
 LANDMARK_COUNT = 20
 LANDMARK_RADIUS = 3
 GREEN_HUE_MIN = 35
-GREEN_HUE_MAX = 85
-DARK_VALUE_MAX = 25
+RED_HUE_MIN = 150
+LESION_MIN_SATURATION = 50
+LESION_MIN_VALUE = 40
 LESION_MIN_AREA = 20
 RED = (0, 0, 255)
 HISTOGRAM_CHANNELS = (
@@ -44,40 +46,62 @@ class Context:
     mask: MatLike
 
 
-def _remove_small_objects(mask: MatLike) -> MatLike:
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
-    min_area = max(1, int(mask.size * MIN_OBJECT_FRACTION))
-    cleaned = np.zeros_like(mask)
-    for index in range(1, count):
-        if stats[index, cv2.CC_STAT_AREA] >= min_area:
-            cleaned[labels == index] = 255
-    return cleaned
-
-
-def _otsu_mask(channel: MatLike) -> MatLike:
+def _otsu(distance: np.ndarray) -> MatLike:
+    scaled = cv2.normalize(distance, None, 0, 255, cv2.NORM_MINMAX)
     _, mask = cv2.threshold(
-        channel, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+        scaled.astype(np.uint8), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
     )
-    return pcv.fill_holes(_remove_small_objects(mask))
+    return mask
 
 
-def _usable(mask: MatLike) -> bool:
-    coverage = cv2.countNonZero(mask) / mask.size * 100
-    return MIN_COVERAGE <= coverage <= MAX_COVERAGE
+def _border(shape: tuple[int, ...]) -> np.ndarray:
+    border = np.zeros(shape[:2], bool)
+    border[:BORDER_WIDTH] = border[-BORDER_WIDTH:] = True
+    border[:, :BORDER_WIDTH] = border[:, -BORDER_WIDTH:] = True
+    return border
+
+
+def _background_plane(chroma: np.ndarray, samples: np.ndarray) -> np.ndarray:
+    height, width = chroma.shape[:2]
+    rows, cols = np.mgrid[0:height, 0:width]
+    design = np.stack(
+        [np.ones_like(cols), cols / width, rows / height], axis=-1
+    )
+    coef = np.linalg.lstsq(design[samples], chroma[samples], rcond=None)[0]
+    return design @ coef
+
+
+def _keep_main_regions(mask: MatLike) -> MatLike:
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    if count <= 1:
+        return mask
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    keep = np.zeros(count, bool)
+    keep[1:] = areas >= MIN_REGION_FRACTION * areas.max()
+    return np.where(keep[labels], 255, 0).astype(np.uint8)
 
 
 def _binary_mask(image: MatLike) -> MatLike:
-    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
-    masks = (_otsu_mask(lab[:, :, 2]), _otsu_mask(hsv[:, :, 1]))
-    return next((mask for mask in masks if _usable(mask)), masks[0])
+    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB).astype(np.float32)
+    chroma = lab[:, :, 1:]
+    border = _border(chroma.shape)
+    first_guess = np.median(chroma[border], axis=0)
+    rough = _otsu(np.linalg.norm(chroma - first_guess, axis=-1))
+    samples = border & (rough == 0)
+    if samples.sum() < MIN_BACKGROUND_SAMPLES:
+        samples = border
+    background = _background_plane(chroma, samples)
+    mask = _otsu(np.linalg.norm(chroma - background, axis=-1))
+    return pcv.fill_holes(_keep_main_regions(mask))
 
 
 def build_context(image: MatLike) -> Context:
     binary = _binary_mask(image)
     blurred = pcv.gaussian_blur(binary, ksize=BLUR_KSIZE)
     _, mask = cv2.threshold(blurred, BLUR_THRESHOLD, 255, cv2.THRESH_BINARY)
-    return Context(image=image, blurred=blurred, mask=mask)
+    return Context(
+        image=image, blurred=blurred, mask=_keep_main_regions(mask)
+    )
 
 
 def _mask_bbox(mask: MatLike) -> tuple[int, int, int, int]:
@@ -101,13 +125,16 @@ def transform_mask(ctx: Context) -> MatLike:
 
 def lesion_mask(ctx: Context) -> MatLike:
     hsv = cv2.cvtColor(ctx.image, cv2.COLOR_BGR2HSV)
-    hue, _, value = cv2.split(hsv)
+    hue, saturation, value = cv2.split(hsv)
 
     leaf = cv2.erode(ctx.mask, np.ones((5, 5), np.uint8), iterations=2)
 
-    not_green = (hue < GREEN_HUE_MIN) | (hue > GREEN_HUE_MAX)
-    dark = value < DARK_VALUE_MAX
-    lesions = (((not_green | dark) & (leaf > 0)) * 255).astype(np.uint8)
+    # Hue is noise on grey or very dark pixels (glare, shadows): ignore them.
+    hue_reliable = (saturation >= LESION_MIN_SATURATION) & (
+        value >= LESION_MIN_VALUE
+    )
+    not_green = (hue < GREEN_HUE_MIN) | (hue > RED_HUE_MIN)
+    lesions = (not_green & hue_reliable & (leaf > 0)).astype(np.uint8) * 255
 
     lesions = cv2.morphologyEx(lesions, cv2.MORPH_OPEN, np.ones((3, 3),
                                                                 np.uint8))
