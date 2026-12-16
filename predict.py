@@ -5,11 +5,22 @@ from pathlib import Path
 
 import cv2
 import torch
+import numpy as np
 from matplotlib import pyplot as plt
 
 from leaffliction.cnn import CNN
 from leaffliction.images import is_image, read_image
 from leaffliction.preprocess import preprocess
+
+
+LESION_COLOR = (255, 0, 0)
+
+
+def _with_lesions(transformed: np.ndarray) -> np.ndarray:
+    rgb = transformed[:, :, :3].copy()
+    if transformed.shape[2] == 4:
+        rgb[transformed[:, :, 3] > 127] = LESION_COLOR
+    return rgb
 
 
 def _parse_cli() -> Namespace:
@@ -49,8 +60,8 @@ def _display(original, transformed, class_name: str) -> None:
     figure, axes = plt.subplots(1, 2, figsize=(8, 4.6))
     axes[0].imshow(cv2.cvtColor(original, cv2.COLOR_BGR2RGB))
     axes[0].set_title("Original")
-    axes[1].imshow(transformed[:, :, :3])
-    axes[1].set_title("Transformed")
+    axes[1].imshow(_with_lesions(transformed))
+    axes[1].set_title("Transformed (lesions in red)")
     for axis in axes:
         axis.axis("off")
     figure.suptitle(f"Class predicted : {class_name}", fontsize=16)
