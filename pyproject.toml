@@ -1,7 +1,7 @@
 [project]
 name = "leaffliction"
 version = "0.1.0"
-description = "Add your description here"
+description = "Leaf disease classification with OpenCV, PlantCV and a PyTorch CNN"
 readme = "README.md"
 authors = [
     { name = "Jordan Sauvain", email = "102552311+cjsauvain@users.noreply.github.com" },
@@ -9,17 +9,14 @@ authors = [
 ]
 requires-python = ">=3.13,<3.14"
 dependencies = [
-	"altair>=5,<5.4",
-	"matplotlib>=3.11.2",
-	"numpy>=2.5.5",
-	"opencv-python>=5.1.0.95",
-	"pillow>=13.0.0",
-	"plantcv>=4.7",
-	"ruff>=0.17.6",
-	"scikit-image>0.19.3",
-	"torch>=2.15.0",
-	"torchvision>=0.29.2",
-	"tqdm>=4.70.1",
+    "altair>=5,<5.4",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "opencv-python>=5.1.0.95",
+    "plantcv>=4.7",
+    "scikit-image>0.19.3",
+    "torch>=2.15.0",
+    "tqdm>=4.70.1",
 ]
 
 [tool.uv]

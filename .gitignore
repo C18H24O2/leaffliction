@@ -1,9 +1,17 @@
+# Environments
+.venv/
 .direnv/
-*.swp
-images/
-.vscode/
-__pycache__
 .python-version
+
+# Editors
+.vscode/
+*.swp
+
+# Python
+__pycache__/
+
+# Data and outputs
+images/
 augmented_directory/
+*.zip
 *.pt
-!models/*.pt
