@@ -91,8 +91,8 @@ def _illumination(image: MatLike) -> tuple[MatLike, str]:
 def _crop(image: MatLike) -> tuple[MatLike, str]:
     height = image.shape[0]
     width = image.shape[1]
-    axis = width if width <= height else height
-    factor = random.choice(range(3, axis // 10))
+    axis = min(width, height)
+    factor = random.randint(3, max(3, axis // 10))
     width_crop = width // factor
     height_crop = height // factor
 
@@ -253,6 +253,7 @@ def _folder_augmentation(path: Path, seed: int) -> int:
 
 def main() -> int:
     args = _parse_cli()
+    random.seed(args.seed)
     path = Path(args.path)
 
     if path.is_file():
